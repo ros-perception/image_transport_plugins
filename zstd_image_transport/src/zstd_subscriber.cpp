@@ -40,11 +40,12 @@
 #include <sensor_msgs/msg/compressed_image.hpp>
 
 #include <rclcpp/logger.hpp>
+#include <rclcpp/logging.hpp>
 
 #include <pluginlib/class_list_macros.hpp>
 
 #include "byte_order.hpp"
-#include "zlib_cpp.hpp"
+#include "zstd_wrapper.hpp"
 
 namespace zstd_image_transport
 {
@@ -95,9 +96,42 @@ void ZstdSubscriber::internalCallback(
   result->encoding.assign(
     reinterpret_cast<const char *>(msg->data.data()) + kHeaderSize, encoding_size);
 
-  zlib::Decomp decomp;
-  result->data = decomp.Process(
-    std::span<const uint8_t>(msg->data.data() + metadata, msg->data.size() - metadata));
+  // Pointer and size of the actual compressed payload.
+  const uint8_t * compressed_ptr = msg->data.data() + metadata;
+  const std::size_t compressed_size = msg->data.size() - metadata;
+
+  if (compressed_size == 0) {
+    RCLCPP_ERROR(logger_, "zstd: compressed image payload is empty");
+    return;
+  }
+
+  // Lazily initialize the reusable decompression context.
+  if (!decompressor_) {
+    decompressor_ = std::make_unique<zstd_wrapper::Decompressor>();
+  }
+
+  // zstd always writes the content size in the frame header for single-block
+  // compression, so this gives us the exact destination buffer size.
+  const std::size_t decompressed_size =
+    zstd_wrapper::Decompressor::getDecompressedSize(compressed_ptr, compressed_size);
+
+  if (decompressed_size == 0) {
+    RCLCPP_ERROR(logger_, "zstd: could not read the decompressed size from the frame header");
+    return;
+  }
+
+  result->data.resize(decompressed_size);
+  const std::size_t actual_size = decompressor_->decompress(
+    result->data.data(), decompressed_size,
+    compressed_ptr, compressed_size);
+
+  if (actual_size == 0) {
+    RCLCPP_ERROR(logger_, "zstd decompression failed");
+    return;
+  }
+
+  result->data.resize(actual_size);
+  result->header = msg->header;
 
   user_cb(result);
 }

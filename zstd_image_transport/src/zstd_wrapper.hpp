@@ -27,80 +27,69 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-#ifndef ZLIB_CPP_HPP_
-#define ZLIB_CPP_HPP_
+#ifndef ZSTD_WRAPPER_HPP_
+#define ZSTD_WRAPPER_HPP_
 
-#include <zlib.h>
+#include <zstd.h>
 
+#include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <stdexcept>
 
-#include <span>  // NOLINT(build/include_order) cpplint misclassifies <span>
-
-namespace zlib
+namespace zstd_wrapper
 {
 
-/// Compress processor (RAII wrapper over a z_stream).
-class Comp
-{
-public:
-  enum class Level : int
-  {
-    Default = -1,
-    Min = 0,
-    Level_1 = 1,
-    Level_2 = 2,
-    Level_3 = 3,
-    Level_4 = 4,
-    Level_5 = 5,
-    Level_6 = 6,
-    Level_7 = 7,
-    Level_8 = 8,
-    Max = 9
-  };
-
-  /// Construct a compressor.
-  explicit Comp(Level level = Level::Default, bool zlib_header = false);
-
-  /// Destructor, will release z_stream.
-  ~Comp();
-
-  Comp(const Comp &) = delete;
-  Comp & operator=(const Comp &) = delete;
-
-  /// Returns true if the compressor initialized successfully.
-  [[nodiscard]] bool IsSucc() const noexcept {return init_ok_;}
-
-  /// Compress `input`, returning the compressed bytes as one contiguous buffer.
-  [[nodiscard]] std::vector<std::uint8_t> Process(
-    std::span<const std::uint8_t> input, bool last_block = false);
-
-private:
-  z_stream zs_{};
-  bool init_ok_ = false;
-};
-
-/// Decompress processor (RAII wrapper over a z_stream).
-class Decomp
+/// Reusable ZSTD compression context.
+/// Avoids per-frame context creation overhead.
+class Compressor
 {
 public:
-  /// Construct a decompressor.
-  Decomp();
+  Compressor();
+  ~Compressor();
 
-  /// Destructor, will release z_stream.
-  ~Decomp();
+  // Non-copyable
+  Compressor(const Compressor &) = delete;
+  Compressor & operator=(const Compressor &) = delete;
 
-  Decomp(const Decomp &) = delete;
-  Decomp & operator=(const Decomp &) = delete;
+  /// Compress src into dst. dst must be at least compressBound(srcSize) bytes.
+  /// Returns actual compressed size, or 0 on error.
+  std::size_t compress(
+    uint8_t * dst, std::size_t dst_capacity,
+    const uint8_t * src, std::size_t src_size,
+    int level);
 
-  /// Decompress `input`, returning the inflated bytes as one contiguous buffer.
-  [[nodiscard]] std::vector<std::uint8_t> Process(std::span<const std::uint8_t> input);
+  /// Returns the maximum compressed size for src_size bytes of input.
+  static std::size_t compressBound(std::size_t src_size);
 
 private:
-  z_stream zs_{};
-  bool init_ok_ = false;
+  ZSTD_CCtx * ctx_;
 };
 
-}  // namespace zlib
+/// Reusable ZSTD decompression context.
+class Decompressor
+{
+public:
+  Decompressor();
+  ~Decompressor();
 
-#endif  // ZLIB_CPP_HPP_
+  // Non-copyable
+  Decompressor(const Decompressor &) = delete;
+  Decompressor & operator=(const Decompressor &) = delete;
+
+  /// Decompress src into dst.
+  /// Returns actual decompressed size, or 0 on error.
+  std::size_t decompress(
+    uint8_t * dst, std::size_t dst_capacity,
+    const uint8_t * src, std::size_t src_size);
+
+  /// Returns the decompressed content size encoded in the zstd frame header.
+  /// Returns 0 if the size is not stored in the frame or on error.
+  static std::size_t getDecompressedSize(const uint8_t * src, std::size_t src_size);
+
+private:
+  ZSTD_DCtx * ctx_;
+};
+
+}  // namespace zstd_wrapper
+
+#endif  // ZSTD_WRAPPER_HPP_

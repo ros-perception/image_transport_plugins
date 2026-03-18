@@ -31,6 +31,7 @@
 #ifndef ZSTD_IMAGE_TRANSPORT__ZSTD_SUBSCRIBER_HPP_
 #define ZSTD_IMAGE_TRANSPORT__ZSTD_SUBSCRIBER_HPP_
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,9 @@
 #include <image_transport/simple_subscriber_plugin.hpp>
 
 #include "zstd_image_transport/zstd_common.hpp"
+
+// Forward declaration — defined in the private zstd_wrapper.hpp header.
+namespace zstd_wrapper {class Decompressor;}
 
 namespace zstd_image_transport
 {
@@ -74,6 +78,9 @@ protected:
 
   /// Logger of the plugin
   rclcpp::Logger logger_;
+
+  // Reusable decompression context — avoids per-frame ZSTD_DCtx allocation.
+  std::unique_ptr<zstd_wrapper::Decompressor> decompressor_;
 };
 
 }  // namespace zstd_image_transport
