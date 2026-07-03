@@ -33,27 +33,18 @@
 #include <zlib.h>
 
 #include <cstdint>
-#include <list>
-#include <memory>
-#include <tuple>
+#include <vector>
+
+#include <span>  // NOLINT(build/include_order) cpplint misclassifies <span>
 
 namespace zlib
 {
 
-struct DataBlock
-{
-  uint8_t * ptr;
-  std::size_t size;
-};
-
-std::shared_ptr<DataBlock> AllocateData(std::size_t size);
-std::shared_ptr<DataBlock> ExpandDataList(const std::list<std::shared_ptr<DataBlock>> & data_list);
-
-/// Compress processor.
+/// Compress processor (RAII wrapper over a z_stream).
 class Comp
 {
 public:
-  enum class Level
+  enum class Level : int
   {
     Default = -1,
     Min = 0,
@@ -68,27 +59,28 @@ public:
     Max = 9
   };
 
-public:
   /// Construct a compressor.
   explicit Comp(Level level = Level::Default, bool zlib_header = false);
 
   /// Destructor, will release z_stream.
   ~Comp();
 
-  /// Returns true if compressor initialize successfully.
-  bool IsSucc() const;
+  Comp(const Comp &) = delete;
+  Comp & operator=(const Comp &) = delete;
 
-  /// Compress incoming buffer to DataBlock list.
-  std::list<std::shared_ptr<DataBlock>> Process(
-    const uint8_t * buffer, std::size_t size, bool last_block = false);
+  /// Returns true if the compressor initialized successfully.
+  [[nodiscard]] bool IsSucc() const noexcept {return init_ok_;}
+
+  /// Compress `input`, returning the compressed bytes as one contiguous buffer.
+  [[nodiscard]] std::vector<std::uint8_t> Process(
+    std::span<const std::uint8_t> input, bool last_block = false);
 
 private:
-  Level level_;
-  z_stream zs_;
-  bool init_ok_;
+  z_stream zs_{};
+  bool init_ok_ = false;
 };
 
-/// Decompress processor.
+/// Decompress processor (RAII wrapper over a z_stream).
 class Decomp
 {
 public:
@@ -98,13 +90,15 @@ public:
   /// Destructor, will release z_stream.
   ~Decomp();
 
-  /// Decompress incoming buffer to DataBlock list.
-  std::list<std::shared_ptr<DataBlock>> Process(
-    const std::shared_ptr<DataBlock> & compressed_data);
+  Decomp(const Decomp &) = delete;
+  Decomp & operator=(const Decomp &) = delete;
+
+  /// Decompress `input`, returning the inflated bytes as one contiguous buffer.
+  [[nodiscard]] std::vector<std::uint8_t> Process(std::span<const std::uint8_t> input);
 
 private:
-  z_stream zs_;
-  bool init_ok_;
+  z_stream zs_{};
+  bool init_ok_ = false;
 };
 
 }  // namespace zlib
