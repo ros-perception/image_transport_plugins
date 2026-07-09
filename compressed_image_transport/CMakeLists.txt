@@ -61,6 +61,14 @@ if(BUILD_TESTING)
   ament_add_gtest(test_compressed_publisher_parameters
     test/test_compressed_publisher_parameters.cpp)
   target_link_libraries(test_compressed_publisher_parameters ${PROJECT_NAME})
+
+  # Round-trips an image through the "compressed" transport end to end
+  # (CompressedPublisher encode -> CompressedSubscriber decode) via a real node.
+  ament_add_gtest(test_compressed_roundtrip test/test_compressed_roundtrip.cpp)
+  target_link_libraries(test_compressed_roundtrip
+    image_transport::image_transport
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS})
 endif()
 
 ament_package()
