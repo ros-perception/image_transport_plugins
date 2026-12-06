@@ -161,6 +161,16 @@ void CompressedPublisher::advertiseImpl(
   }
 }
 
+bool CompressedPublisher::acceptsJpeg() const
+{
+  return node_param_interface_->get_parameter(parameters_[FORMAT]).as_string() == "jpeg";
+}
+
+void CompressedPublisher::publishJpeg(const CompressedImage & jpeg) const
+{
+  publishTransportMessage(jpeg);
+}
+
 void CompressedPublisher::publish(
   const sensor_msgs::msg::Image & message,
   const PublisherT & publisher) const

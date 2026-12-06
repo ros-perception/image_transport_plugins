@@ -36,6 +36,7 @@
 
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
+#include <image_transport/jpeg_source.hpp>
 #include <image_transport/node_interfaces.hpp>
 #include <image_transport/simple_publisher_plugin.hpp>
 
@@ -54,7 +55,9 @@ using CompressedImage = sensor_msgs::msg::CompressedImage;
  * topic. The compression is configured with parameters of the node, see the documentation of
  * the package.
  */
-class CompressedPublisher : public image_transport::SimplePublisherPlugin<CompressedImage>
+class CompressedPublisher
+  : public image_transport::SimplePublisherPlugin<CompressedImage>,
+  public image_transport::JpegPublisherPlugin
 {
 public:
   CompressedPublisher()
@@ -62,6 +65,9 @@ public:
   {
   }
   ~CompressedPublisher() override = default;
+
+  bool acceptsJpeg() const override;
+  void publishJpeg(const CompressedImage & jpeg) const override;
 
 protected:
   /// Advertise the topic and declare the parameters of the transport.
