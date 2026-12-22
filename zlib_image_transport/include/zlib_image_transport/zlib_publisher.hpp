@@ -47,7 +47,6 @@ namespace zlib_image_transport
 {
 
 using CompressedImage = sensor_msgs::msg::CompressedImage;
-using ParameterEvent = rcl_interfaces::msg::ParameterEvent;
 
 class ZlibPublisher : public image_transport::SimplePublisherPlugin<CompressedImage>
 {

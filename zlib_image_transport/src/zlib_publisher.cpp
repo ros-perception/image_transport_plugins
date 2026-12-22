@@ -146,7 +146,7 @@ void ZlibPublisher::publish(
 
   compressed.data[8] = message.is_bigendian;
 
-  compressed.data[9]  = static_cast<uint8_t>(message.step & 0xFF);
+  compressed.data[9] = static_cast<uint8_t>(message.step & 0xFF);
   compressed.data[10] = static_cast<uint8_t>((message.step >> 8) & 0xFF);
   compressed.data[11] = static_cast<uint8_t>((message.step >> 16) & 0xFF);
   compressed.data[12] = static_cast<uint8_t>((message.step >> 24) & 0xFF);
