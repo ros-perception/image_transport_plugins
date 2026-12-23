@@ -117,6 +117,18 @@ bool RvlCodec::DecompressRVL(
   return DecodeRVL(input, output, numPixels, inputSize, false);
 }
 
+bool RvlCodec::ValidateRVL(
+  const unsigned char * input, int numPixels, size_t inputSize)
+{
+  if (numPixels < 0 || (numPixels > 0 && input == nullptr)) {
+    return false;
+  }
+  if (numPixels == 0) {
+    return true;
+  }
+  return DecodeRVL(input, nullptr, numPixels, inputSize, false);
+}
+
 void RvlCodec::DecompressRVL(
   const unsigned char * input, uint16_t * output,
   int numPixels)
@@ -151,8 +163,10 @@ bool RvlCodec::DecodeRVL(
       return false;
     }
     numPixelsToDecode -= zeros;
-    for (; zeros; zeros--) {
-      *output++ = 0;
+    if (output != nullptr) {
+      for (; zeros; zeros--) {
+        *output++ = 0;
+      }
     }
     numPixelsToDecode -= nonzeros;
     for (; nonzeros; nonzeros--) {
@@ -160,10 +174,12 @@ bool RvlCodec::DecodeRVL(
       if (inputError_ || positive < 0) {
         return false;
       }
-      int delta = (positive >> 1) ^ -(positive & 1);
-      current = previous + delta;
-      *output++ = current;
-      previous = current;
+      if (output != nullptr) {
+        int delta = (positive >> 1) ^ -(positive & 1);
+        current = previous + delta;
+        *output++ = current;
+        previous = current;
+      }
     }
   }
   return !inputError_;

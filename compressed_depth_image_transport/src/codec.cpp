@@ -30,6 +30,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -129,14 +130,32 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
         }
 
         const auto numPixels = static_cast<uint64_t>(rows) * cols;
-        if (numPixels > std::numeric_limits<int>::max()) {
+        constexpr uint64_t kMaxRvlPixels = 64ULL * 1024ULL * 1024ULL;
+        if (numPixels > std::numeric_limits<int>::max() || numPixels > kMaxRvlPixels) {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
               "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
           return sensor_msgs::msg::Image::SharedPtr();
         }
 
-        decompressed = cv::Mat(rows, cols, CV_16UC1);
         RvlCodec rvl;
+        if (!rvl.ValidateRVL(buffer + 8, static_cast<int>(numPixels), imageData.size() - 8)) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Payload is truncated or corrupt.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
+
+        try {
+          decompressed = cv::Mat(rows, cols, CV_16UC1);
+        } catch (const cv::Exception & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate buffer for RVL-encoded image: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        } catch (const std::bad_alloc & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate buffer for RVL-encoded image: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
+
         if (!rvl.DecompressRVL(
             buffer + 8, decompressed.ptr<uint16_t>(), static_cast<int>(numPixels),
             imageData.size() - 8))
@@ -153,7 +172,17 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
       size_t cols = decompressed.cols;
 
       if ((rows > 0) && (cols > 0)) {
-        cv_ptr->image = cv::Mat(rows, cols, CV_32FC1);
+        try {
+          cv_ptr->image = cv::Mat(rows, cols, CV_32FC1);
+        } catch (const cv::Exception & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate depth image buffer: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        } catch (const std::bad_alloc & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate depth image buffer: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
 
         // Depth conversion
         cv::MatIterator_<float> itDepthImg = cv_ptr->image.begin<float>(),
@@ -195,13 +224,31 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
         memcpy(&cols, &buffer[0], 4);
         memcpy(&rows, &buffer[4], 4);
         const uint64_t numPixels = static_cast<uint64_t>(rows) * cols;
-        if (rows == 0 || cols == 0 || numPixels > std::numeric_limits<int>::max()) {
+        constexpr uint64_t kMaxRvlPixels = 64ULL * 1024ULL * 1024ULL;
+        if (rows == 0 || cols == 0 || numPixels > std::numeric_limits<int>::max() ||
+          numPixels > kMaxRvlPixels)
+        {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
               "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
           return sensor_msgs::msg::Image::SharedPtr();
         }
-        cv_ptr->image = cv::Mat(rows, cols, CV_16UC1);
         RvlCodec rvl;
+        if (!rvl.ValidateRVL(buffer + 8, static_cast<int>(numPixels), imageData.size() - 8)) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Payload is truncated or corrupt.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
+        try {
+          cv_ptr->image = cv::Mat(rows, cols, CV_16UC1);
+        } catch (const cv::Exception & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate buffer for RVL-encoded image: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        } catch (const std::bad_alloc & e) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Failed to allocate buffer for RVL-encoded image: %s", e.what());
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
         if (!rvl.DecompressRVL(
             buffer + 8, cv_ptr->image.ptr<uint16_t>(), static_cast<int>(numPixels),
             imageData.size() - 8))

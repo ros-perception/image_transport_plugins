@@ -115,9 +115,23 @@ TEST(RvlCodecTest, allZeroImageRoundTrip) {
     rvl.CompressRVL(&original[0], &compressed[0], size);
   ASSERT_GT(compressedSize, 0);
   EXPECT_LE(compressedSize, 16);
+  ASSERT_TRUE(rvl.ValidateRVL(&compressed[0], size, compressedSize));
   ASSERT_TRUE(rvl.DecompressRVL(
       &compressed[0], &decompressed[0], size, compressedSize));
   EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
+}
+
+TEST(RvlCodecTest, validateRejectsMalformedInput) {
+  compressed_depth_image_transport::RvlCodec rvl;
+  const std::vector<unsigned char> oversized_zeros = {0x00, 0x00, 0x20, 0xc9};
+  EXPECT_FALSE(rvl.ValidateRVL(oversized_zeros.data(), 4, oversized_zeros.size()));
+
+  const std::vector<unsigned char> truncated = {0, 0, 0, 0};
+  EXPECT_FALSE(rvl.ValidateRVL(truncated.data(), 4, truncated.size()));
+
+  EXPECT_FALSE(rvl.ValidateRVL(nullptr, 4, 0));
+  EXPECT_TRUE(rvl.ValidateRVL(nullptr, 0, 0));
+  EXPECT_FALSE(rvl.DecompressRVL(oversized_zeros.data(), nullptr, 4, oversized_zeros.size()));
 }
 
 TEST(RvlCodecTest, legacyDecompressRVL) {

@@ -67,6 +67,9 @@ public:
     const unsigned char * input, uint16_t * output,
     int numPixels, size_t inputSize);
 
+  bool ValidateRVL(
+    const unsigned char * input, int numPixels, size_t inputSize);
+
   /// Compatibility overload without input bounds checking.
   void DecompressRVL(
     const unsigned char * input, uint16_t * output,
