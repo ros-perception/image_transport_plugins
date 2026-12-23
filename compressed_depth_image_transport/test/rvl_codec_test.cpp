@@ -40,20 +40,25 @@ TEST(RvlCodecTest, reciprocalTestEmpty) {
   // Constant depth.
   const int validDepth = 42;
   std::fill(original.begin(), original.end(), validDepth);
-  rvl.CompressRVL(&original[0], &compressed[0], size);
-  rvl.DecompressRVL(&compressed[0], &decompressed[0], size);
+  int compressedSize = rvl.CompressRVL(&original[0], &compressed[0], size);
+  EXPECT_GT(compressedSize, 0);
+  EXPECT_TRUE(rvl.DecompressRVL(
+      &compressed[0], &decompressed[0], size, compressedSize));
   EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
 
   // Totally invalid depth.
   const int invalidDepth = 0;
   std::fill(original.begin(), original.end(), invalidDepth);
-  rvl.CompressRVL(&original[0], &compressed[0], size);
-  rvl.DecompressRVL(&compressed[0], &decompressed[0], size);
+  compressedSize = rvl.CompressRVL(&original[0], &compressed[0], size);
+  EXPECT_GT(compressedSize, 0);
+  EXPECT_TRUE(rvl.DecompressRVL(
+      &compressed[0], &decompressed[0], size, compressedSize));
   EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
 
   // Empty depth.
   EXPECT_EQ(rvl.CompressRVL(NULL, NULL, 0), 0);
   rvl.DecompressRVL(NULL, NULL, 0);  // should not die.
+  EXPECT_TRUE(rvl.DecompressRVL(NULL, NULL, 0, 0));
 }
 
 TEST(RvlCodecTest, reciprocalTestRandom) {
@@ -75,6 +80,56 @@ TEST(RvlCodecTest, reciprocalTestRandom) {
     rvl.CompressRVL(&original[0], &compressed[0], size);
   EXPECT_GT(compressedSize, 0);
   EXPECT_LT(compressedSize, compressed.size());
+  EXPECT_TRUE(rvl.DecompressRVL(
+      &compressed[0], &decompressed[0], size, compressedSize));
+  EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
+}
+
+TEST(RvlCodecTest, rejectsMalformedInput) {
+  compressed_depth_image_transport::RvlCodec rvl;
+  std::vector<uint16_t> output(4, 0);
+
+  // VLE run of 140 zeros cannot fit in a 4-pixel output buffer.
+  const std::vector<unsigned char> oversized_zeros = {0x00, 0x00, 0x20, 0xc9};
+  EXPECT_FALSE(rvl.DecompressRVL(
+      oversized_zeros.data(), output.data(), 4, oversized_zeros.size()));
+
+  // Four zero bytes decode empty runs and would read a word past the end.
+  const std::vector<unsigned char> truncated = {0, 0, 0, 0};
+  EXPECT_FALSE(rvl.DecompressRVL(
+      truncated.data(), output.data(), 4, truncated.size()));
+
+  EXPECT_TRUE(rvl.DecompressRVL(nullptr, nullptr, 0, 0));
+}
+
+TEST(RvlCodecTest, allZeroImageRoundTrip) {
+  const int rows = 480;
+  const int cols = 640;
+  const int size = rows * cols;
+  std::vector<uint16_t> original(size, 0);
+  std::vector<unsigned char> compressed(3 * size + 12);
+  std::vector<uint16_t> decompressed(size, 1);
+  compressed_depth_image_transport::RvlCodec rvl;
+
+  const int compressedSize =
+    rvl.CompressRVL(&original[0], &compressed[0], size);
+  ASSERT_GT(compressedSize, 0);
+  EXPECT_LE(compressedSize, 16);
+  ASSERT_TRUE(rvl.DecompressRVL(
+      &compressed[0], &decompressed[0], size, compressedSize));
+  EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
+}
+
+TEST(RvlCodecTest, legacyDecompressRVL) {
+  const int size = 4096;
+  std::vector<uint16_t> original(size, 0);
+  std::vector<unsigned char> compressed(3 * size + 4);
+  std::vector<uint16_t> decompressed(size, 1);
+  compressed_depth_image_transport::RvlCodec rvl;
+
+  const int compressedSize =
+    rvl.CompressRVL(&original[0], &compressed[0], size);
+  ASSERT_GT(compressedSize, 0);
   rvl.DecompressRVL(&compressed[0], &decompressed[0], size);
   EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
 }

@@ -28,6 +28,7 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <vector>
@@ -111,6 +112,11 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
           return sensor_msgs::msg::Image::SharedPtr();
         }
       } else if (format == "rvl") {
+        if (imageData.size() < 8) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Header is truncated.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
         const unsigned char *buffer = imageData.data();
 
         uint32_t cols, rows;
@@ -118,20 +124,12 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
         memcpy(&rows, &buffer[4], 4);
         if (rows == 0 || cols == 0) {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
-              "Received malformed RVL-encoded image. Size %ix%i contains zero.", cols, rows);
+              "Received malformed RVL-encoded image. Size %ux%u contains zero.", cols, rows);
           return sensor_msgs::msg::Image::SharedPtr();
         }
 
-        // Sanity check - the best compression ratio is 4x; we leave some buffer, so we check
-        // whether the output image would not be more than 10x larger than the compressed one.
-        // If it is, we probably received corrupted data.
-        // The condition should be "numPixels * 2 > compressed.size() * 10"
-        // (because each pixel is 2 bytes), but to prevent
-        // overflow, we have canceled out the *2 from both sides of the inequality.
         const auto numPixels = static_cast<uint64_t>(rows) * cols;
-        if (numPixels > std::numeric_limits<int>::max() ||
-          numPixels > static_cast<uint64_t>(imageData.size()) * 5)
-        {
+        if (numPixels > std::numeric_limits<int>::max()) {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
               "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
           return sensor_msgs::msg::Image::SharedPtr();
@@ -139,7 +137,14 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
 
         decompressed = cv::Mat(rows, cols, CV_16UC1);
         RvlCodec rvl;
-        rvl.DecompressRVL(&buffer[8], decompressed.ptr<uint16_t>(), cols * rows);
+        if (!rvl.DecompressRVL(
+            buffer + 8, decompressed.ptr<uint16_t>(), static_cast<int>(numPixels),
+            imageData.size() - 8))
+        {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Payload is truncated or corrupt.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
       } else {
         return sensor_msgs::msg::Image::SharedPtr();
       }
@@ -180,13 +185,31 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
           return sensor_msgs::msg::Image::SharedPtr();
         }
       } else if (format == "rvl") {
+        if (imageData.size() < 8) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Header is truncated.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
         const unsigned char *buffer = imageData.data();
         uint32_t cols, rows;
         memcpy(&cols, &buffer[0], 4);
         memcpy(&rows, &buffer[4], 4);
+        const uint64_t numPixels = static_cast<uint64_t>(rows) * cols;
+        if (rows == 0 || cols == 0 || numPixels > std::numeric_limits<int>::max()) {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
         cv_ptr->image = cv::Mat(rows, cols, CV_16UC1);
         RvlCodec rvl;
-        rvl.DecompressRVL(&buffer[8], cv_ptr->image.ptr<uint16_t>(), cols * rows);
+        if (!rvl.DecompressRVL(
+            buffer + 8, cv_ptr->image.ptr<uint16_t>(), static_cast<int>(numPixels),
+            imageData.size() - 8))
+        {
+          RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
+              "Received malformed RVL-encoded image. Payload is truncated or corrupt.");
+          return sensor_msgs::msg::Image::SharedPtr();
+        }
       } else {
         return sensor_msgs::msg::Image::SharedPtr();
       }
