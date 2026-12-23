@@ -86,7 +86,7 @@ TEST_F(TheoraTransportTest, TransportIsLoadable)
 {
   bool found = false;
   for (const auto & name : image_transport::getLoadableTransports()) {
-    if (name.find("theora") != std::string::npos) {
+    if (name == "image_transport/theora") {
       found = true;
       break;
     }
@@ -101,35 +101,51 @@ TEST_F(TheoraTransportTest, PublishSubscribeRoundTrip)
 {
   auto node = std::make_shared<rclcpp::Node>("theora_transport_test");
 
+  // A topic unique to this test, so that transport tests running in parallel
+  // (colcon runs packages concurrently) never receive each other's images.
+  const std::string topic = "theora_transport_test_image";
+
   const auto qos = rclcpp::QoS(rclcpp::KeepLast(10));
   sensor_msgs::msg::Image::ConstSharedPtr received;
   auto sub = image_transport::create_subscription(
-    *node, "test_image",
+    *node, topic,
     [&received](const sensor_msgs::msg::Image::ConstSharedPtr & msg) {received = msg;},
     "theora", qos);
-  auto pub = image_transport::create_publisher(*node, "test_image", qos);
+  const std::string theora_topic = node->get_node_topics_interface()->resolve_topic_name(
+    topic + "/theora");
 
   const auto original = makeBgr8(64, 48, 40, 90, 160);
 
   rclcpp::executors::SingleThreadedExecutor exec;
 
-  // Wait for the subscription to be matched before publishing: theora sends its
-  // stream headers with the first frame, so a late-matched subscriber would miss
-  // them and never be able to decode.
-  const auto match_deadline = std::chrono::steady_clock::now() + 10s;
-  while (pub.getNumSubscribers() == 0 &&
-    std::chrono::steady_clock::now() < match_deadline && rclcpp::ok())
-  {
-    exec.spin_node_some(node);
-    std::this_thread::sleep_for(10ms);
-  }
-
-  const auto deadline = std::chrono::steady_clock::now() + 20s;
+  // Theora sends its stream header packets only once, when the publisher's encoder
+  // is created, so the subscriber must be matched before the first frame goes out
+  // or it can never decode. The publisher seeing the subscriber does not mean the
+  // subscriber has matched the publisher (discovery is asynchronous), so wait for
+  // both sides. As a safety net, if a round of frames decodes nothing, start over
+  // with a new publisher, which sends the headers again.
+  const auto deadline = std::chrono::steady_clock::now() + 30s;
   while (!received && std::chrono::steady_clock::now() < deadline && rclcpp::ok()) {
-    pub.publish(original);
-    for (int i = 0; i < 20 && !received; ++i) {
+    auto pub = image_transport::create_publisher(*node, topic, qos);
+
+    const auto match_deadline = std::chrono::steady_clock::now() + 10s;
+    while ((pub.getNumSubscribers() == 0 || node->count_publishers(theora_topic) == 0) &&
+      std::chrono::steady_clock::now() < match_deadline && rclcpp::ok())
+    {
       exec.spin_node_some(node);
       std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_GT(pub.getNumSubscribers(), 0u) << "publisher never matched the theora subscriber";
+    ASSERT_GT(node->count_publishers(theora_topic), 0u) <<
+      "theora subscriber never matched the publisher";
+
+    const auto round_deadline = std::chrono::steady_clock::now() + 5s;
+    while (!received && std::chrono::steady_clock::now() < round_deadline && rclcpp::ok()) {
+      pub.publish(original);
+      for (int i = 0; i < 20 && !received; ++i) {
+        exec.spin_node_some(node);
+        std::this_thread::sleep_for(10ms);
+      }
     }
   }
 

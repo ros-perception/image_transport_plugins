@@ -83,7 +83,7 @@ TEST_F(ZstdTransportTest, TransportIsLoadable)
 {
   bool found = false;
   for (const auto & name : image_transport::getLoadableTransports()) {
-    if (name.find("zstd") != std::string::npos) {
+    if (name == "image_transport/zstd") {
       found = true;
       break;
     }
@@ -97,12 +97,16 @@ TEST_F(ZstdTransportTest, PublishSubscribeRoundTrip)
 {
   auto node = std::make_shared<rclcpp::Node>("zstd_transport_test");
 
+  // A topic unique to this test, so that transport tests running in parallel
+  // (colcon runs packages concurrently) never receive each other's images.
+  const std::string topic = "zstd_transport_test_image";
+
   sensor_msgs::msg::Image::ConstSharedPtr received;
   auto sub = image_transport::create_subscription(
-    *node, "test_image",
+    *node, topic,
     [&received](const sensor_msgs::msg::Image::ConstSharedPtr & msg) {received = msg;},
     "zstd", rclcpp::SystemDefaultsQoS());
-  auto pub = image_transport::create_publisher(*node, "test_image", rclcpp::SystemDefaultsQoS());
+  auto pub = image_transport::create_publisher(*node, topic, rclcpp::SystemDefaultsQoS());
 
   const auto original = makeImage(64, 48);
 
