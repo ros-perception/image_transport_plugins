@@ -30,6 +30,7 @@
 #ifndef COMPRESSED_DEPTH_IMAGE_TRANSPORT__RVL_CODEC_HPP_
 #define COMPRESSED_DEPTH_IMAGE_TRANSPORT__RVL_CODEC_HPP_
 
+#include <cstddef>
 #include <cstdint>
 
 namespace compressed_depth_image_transport
@@ -59,7 +60,17 @@ public:
    * \param input The compressed data
    * \param output Buffer for the 16-bit depth values, of numPixels elements
    * \param numPixels Number of values to decompress
+   * \param inputSize Number of bytes available in input
+   * \return true on success, false if input is truncated or malformed
    */
+  bool DecompressRVL(
+    const unsigned char * input, uint16_t * output,
+    int numPixels, size_t inputSize);
+
+  bool ValidateRVL(
+    const unsigned char * input, int numPixels, size_t inputSize);
+
+  /// Compatibility overload without input bounds checking.
   void DecompressRVL(
     const unsigned char * input, uint16_t * output,
     int numPixels);
@@ -70,11 +81,17 @@ private:
 
   void EncodeVLE(int value);
   int DecodeVLE();
+  bool DecodeRVL(
+    const unsigned char * input, uint16_t * output,
+    int numPixels, size_t inputSize, bool unboundedInput);
 
   int *buffer_;
   int *pBuffer_;
   int word_;
   int nibblesWritten_;
+  size_t inputWordsRemaining_;
+  bool unboundedInput_;
+  bool inputError_;
 };
 
 }  // namespace compressed_depth_image_transport

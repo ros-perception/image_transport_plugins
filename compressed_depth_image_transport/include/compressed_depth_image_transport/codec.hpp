@@ -31,6 +31,7 @@
 #ifndef COMPRESSED_DEPTH_IMAGE_TRANSPORT__CODEC_HPP_
 #define COMPRESSED_DEPTH_IMAGE_TRANSPORT__CODEC_HPP_
 
+#include <cstdint>
 #include <string>
 
 #include <sensor_msgs/msg/image.hpp>
@@ -41,16 +42,28 @@
 namespace compressed_depth_image_transport
 {
 
+/// Default maximum number of pixels of an RVL-compressed image (4096x4096).
+/**
+ * RVL compresses runs of zeros so well that a message of a few bytes can
+ * claim a very large image. Images larger than this are rejected before any
+ * memory is allocated for them.
+ */
+constexpr uint64_t kDefaultMaxRvlPixels = 16ULL * 1024ULL * 1024ULL;
+
 /// Decompress a depth image compressed by encodeCompressedDepthImage().
 /**
  * The encoding of the image and the compression format are read from the
  * format field of the message.
  *
  * \param compressed_image The compressed depth image
+ * \param max_rvl_pixels Maximum number of pixels (width * height) of an
+ *   RVL-compressed image. Larger images are rejected. Only used with the
+ *   "rvl" format
  * \return The depth image, or a null pointer on bad input
  */
 sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
-  const sensor_msgs::msg::CompressedImage & compressed_image);
+  const sensor_msgs::msg::CompressedImage & compressed_image,
+  uint64_t max_rvl_pixels = kDefaultMaxRvlPixels);
 
 /// Compress a depth image.
 /**

@@ -32,7 +32,10 @@
 
 #include <string>
 
+#include <rclcpp/logger.hpp>
 #include <rclcpp/node.hpp>
+#include <rclcpp/qos.hpp>
+#include <rclcpp/subscription_options.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
 #include <image_transport/simple_subscriber_plugin.hpp>
@@ -48,13 +51,33 @@ class CompressedDepthSubscriber
   : public image_transport::SimpleSubscriberPlugin<sensor_msgs::msg::CompressedImage>
 {
 public:
+  CompressedDepthSubscriber()
+  : logger_(rclcpp::get_logger("CompressedDepthSubscriber"))
+  {
+  }
   virtual ~CompressedDepthSubscriber() {}
 
 protected:
+  /// Subscribe to the topic and declare the parameters of the transport.
+  void subscribeImpl(
+    image_transport::RequiredInterfaces node_interfaces,
+    const std::string & base_topic,
+    const Callback & callback,
+    rclcpp::QoS custom_qos,
+    rclcpp::SubscriptionOptions options) override;
+
   /// Decompress a message and call the user callback with the image.
-  virtual void internalCallback(
+  void internalCallback(
     const sensor_msgs::msg::CompressedImage::ConstSharedPtr & message,
-    const Callback & user_cb);
+    const Callback & user_cb) override;
+
+private:
+  /// Logger of the plugin
+  rclcpp::Logger logger_;
+  /// Parameters interface of the node that subscribes to the images
+  rclcpp::node_interfaces::NodeParametersInterface::SharedPtr node_param_interface_;
+  /// Full name of the rvl_max_pixels parameter
+  std::string rvl_max_pixels_param_;
 };
 
 }  // namespace compressed_depth_image_transport

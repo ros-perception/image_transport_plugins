@@ -50,7 +50,11 @@ In their names, the `/` characters of the base topic are replaced by `.`, for ex
 
 - `<base_topic>/compressedDepth` ([sensor_msgs/msg/CompressedImage](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/CompressedImage.html)): the compressed depth image.
 
-The subscriber plugin does not have parameters.
+#### Parameters
+
+The parameters are declared in the node that subscribes to the images, and they can be changed at runtime.
+
+- `<base_topic>.compressedDepth.rvl_max_pixels` (`int`, default: `16777216`, which is 4096x4096): maximum number of pixels (width * height) of an RVL-compressed image, in the range [1, 2147483647]. Larger images are rejected before any memory is allocated for them. RVL compresses runs of zeros so well that a message of a few bytes can claim a very large image, so this limit bounds the memory and CPU time that one message can cost. Raise it only if your camera publishes larger images.
 
 ## Documentation
 
