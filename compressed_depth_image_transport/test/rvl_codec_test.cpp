@@ -30,6 +30,11 @@
 #include "compressed_depth_image_transport/rvl_codec.hpp"
 #include <gtest/gtest.h>
 
+#include <sensor_msgs/image_encodings.hpp>
+#include <sensor_msgs/msg/image.hpp>
+
+#include "compressed_depth_image_transport/codec.hpp"
+
 TEST(RvlCodecTest, reciprocalTestEmpty) {
   const int size = 1000000;
   std::vector<uint16_t> original(size);
@@ -146,6 +151,34 @@ TEST(RvlCodecTest, legacyDecompressRVL) {
   ASSERT_GT(compressedSize, 0);
   rvl.DecompressRVL(&compressed[0], &decompressed[0], size);
   EXPECT_TRUE(std::equal(original.begin(), original.end(), decompressed.begin()));
+}
+
+// The decoder rejects RVL images with more pixels than max_rvl_pixels, even when
+// the payload is tiny and valid (an all-zero image compresses to a few bytes).
+TEST(RvlCodecTest, decodeHonorsMaxPixels) {
+  sensor_msgs::msg::Image image;
+  image.width = 64;
+  image.height = 64;
+  image.encoding = sensor_msgs::image_encodings::TYPE_16UC1;
+  image.step = image.width * 2;
+  image.data.assign(image.step * image.height, 0);
+
+  auto compressed = compressed_depth_image_transport::encodeCompressedDepthImage(image, "rvl");
+  ASSERT_TRUE(compressed);
+
+  const uint64_t num_pixels = static_cast<uint64_t>(image.width) * image.height;
+  auto decoded = compressed_depth_image_transport::decodeCompressedDepthImage(
+    *compressed, num_pixels);
+  ASSERT_TRUE(decoded);
+  EXPECT_EQ(decoded->width, image.width);
+  EXPECT_EQ(decoded->height, image.height);
+  EXPECT_EQ(decoded->data, image.data);
+
+  EXPECT_FALSE(
+    compressed_depth_image_transport::decodeCompressedDepthImage(*compressed, num_pixels - 1));
+
+  // The default limit accepts ordinary camera resolutions.
+  EXPECT_TRUE(compressed_depth_image_transport::decodeCompressedDepthImage(*compressed));
 }
 
 int main(int argc, char ** argv)

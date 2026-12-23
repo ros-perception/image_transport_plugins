@@ -50,7 +50,8 @@ namespace compressed_depth_image_transport
 {
 
 sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
-  const sensor_msgs::msg::CompressedImage & message)
+  const sensor_msgs::msg::CompressedImage & message,
+  uint64_t max_rvl_pixels)
 {
   cv_bridge::CvImagePtr cv_ptr(new cv_bridge::CvImage);
 
@@ -130,10 +131,10 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
         }
 
         const auto numPixels = static_cast<uint64_t>(rows) * cols;
-        constexpr uint64_t kMaxRvlPixels = 64ULL * 1024ULL * 1024ULL;
-        if (numPixels > std::numeric_limits<int>::max() || numPixels > kMaxRvlPixels) {
+        if (numPixels > std::numeric_limits<int>::max() || numPixels > max_rvl_pixels) {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
-              "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
+              "Received RVL-encoded image of size %ux%u, larger than the maximum of %llu pixels.",
+              cols, rows, static_cast<unsigned long long>(max_rvl_pixels));  // NOLINT(runtime/int)
           return sensor_msgs::msg::Image::SharedPtr();
         }
 
@@ -224,12 +225,13 @@ sensor_msgs::msg::Image::SharedPtr decodeCompressedDepthImage(
         memcpy(&cols, &buffer[0], 4);
         memcpy(&rows, &buffer[4], 4);
         const uint64_t numPixels = static_cast<uint64_t>(rows) * cols;
-        constexpr uint64_t kMaxRvlPixels = 64ULL * 1024ULL * 1024ULL;
         if (rows == 0 || cols == 0 || numPixels > std::numeric_limits<int>::max() ||
-          numPixels > kMaxRvlPixels)
+          numPixels > max_rvl_pixels)
         {
           RCLCPP_ERROR_THROTTLE(logger, clock, 1.0,
-              "Received malformed RVL-encoded image. It reports size %ux%u.", cols, rows);
+              "Received malformed RVL-encoded image of size %ux%u. The size must be nonzero and "
+              "at most %llu pixels.",
+              cols, rows, static_cast<unsigned long long>(max_rvl_pixels));  // NOLINT(runtime/int)
           return sensor_msgs::msg::Image::SharedPtr();
         }
         RvlCodec rvl;
