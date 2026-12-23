@@ -29,8 +29,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <thread>
@@ -44,9 +46,15 @@ using namespace std::chrono_literals;
 namespace
 {
 
-// Build a constant-colour bgr8 image with dimensions that are multiples of 16
-// (theora encodes in 16x16 macroblocks).
-sensor_msgs::msg::Image makeBgr8(uint32_t w, uint32_t h, uint8_t b, uint8_t g, uint8_t r)
+struct Bgr
+{
+  uint8_t b, g, r;
+};
+
+// Build a bgr8 image whose left half has one colour and right half another.
+// The dimensions must be multiples of 32, so that each half is made of whole
+// 16x16 macroblocks (theora's coding unit) and the colours do not bleed.
+sensor_msgs::msg::Image makeTwoColourBgr8(uint32_t w, uint32_t h, Bgr left, Bgr right)
 {
   sensor_msgs::msg::Image img;
   img.header.frame_id = "camera";
@@ -56,12 +64,38 @@ sensor_msgs::msg::Image makeBgr8(uint32_t w, uint32_t h, uint8_t b, uint8_t g, u
   img.is_bigendian = 0;
   img.step = w * 3;
   img.data.resize(static_cast<size_t>(img.step) * h);
-  for (size_t i = 0; i < img.data.size(); i += 3) {
-    img.data[i] = b;
-    img.data[i + 1] = g;
-    img.data[i + 2] = r;
+  for (uint32_t y = 0; y < h; ++y) {
+    for (uint32_t x = 0; x < w; ++x) {
+      const Bgr & c = x < w / 2 ? left : right;
+      uint8_t * px = &img.data[static_cast<size_t>(y) * img.step + x * 3];
+      px[0] = c.b;
+      px[1] = c.g;
+      px[2] = c.r;
+    }
   }
   return img;
+}
+
+// Largest per-channel difference between a colour and the mean colour of the
+// bgr8 pixels in columns [x0, x1) of the image.
+int meanColourError(const sensor_msgs::msg::Image & img, uint32_t x0, uint32_t x1, Bgr expected)
+{
+  uint64_t sum[3] = {0, 0, 0};
+  for (uint32_t y = 0; y < img.height; ++y) {
+    for (uint32_t x = x0; x < x1; ++x) {
+      const uint8_t * px = &img.data[static_cast<size_t>(y) * img.step + x * 3];
+      for (int c = 0; c < 3; ++c) {
+        sum[c] += px[c];
+      }
+    }
+  }
+  const uint64_t count = static_cast<uint64_t>(img.height) * (x1 - x0);
+  const int want[3] = {expected.b, expected.g, expected.r};
+  int err = 0;
+  for (int c = 0; c < 3; ++c) {
+    err = std::max(err, std::abs(static_cast<int>(sum[c] / count) - want[c]));
+  }
+  return err;
 }
 
 }  // namespace
@@ -114,7 +148,9 @@ TEST_F(TheoraTransportTest, PublishSubscribeRoundTrip)
   const std::string theora_topic = node->get_node_topics_interface()->resolve_topic_name(
     topic + "/theora");
 
-  const auto original = makeBgr8(64, 48, 40, 90, 160);
+  const Bgr left{40, 90, 160};
+  const Bgr right{200, 160, 30};
+  const auto original = makeTwoColourBgr8(64, 64, left, right);
 
   rclcpp::executors::SingleThreadedExecutor exec;
 
@@ -122,22 +158,26 @@ TEST_F(TheoraTransportTest, PublishSubscribeRoundTrip)
   // is created, so the subscriber must be matched before the first frame goes out
   // or it can never decode. The publisher seeing the subscriber does not mean the
   // subscriber has matched the publisher (discovery is asynchronous), so wait for
-  // both sides. As a safety net, if a round of frames decodes nothing, start over
-  // with a new publisher, which sends the headers again.
+  // both sides. If they do not match in time, or a round of frames decodes
+  // nothing, start over with a new publisher, which sends the headers again.
   const auto deadline = std::chrono::steady_clock::now() + 30s;
+  int attempts = 0;
+  bool ever_matched = false;
   while (!received && std::chrono::steady_clock::now() < deadline && rclcpp::ok()) {
+    ++attempts;
     auto pub = image_transport::create_publisher(*node, topic, qos);
 
-    const auto match_deadline = std::chrono::steady_clock::now() + 10s;
+    const auto match_deadline = std::chrono::steady_clock::now() + 5s;
     while ((pub.getNumSubscribers() == 0 || node->count_publishers(theora_topic) == 0) &&
       std::chrono::steady_clock::now() < match_deadline && rclcpp::ok())
     {
       exec.spin_node_some(node);
       std::this_thread::sleep_for(10ms);
     }
-    ASSERT_GT(pub.getNumSubscribers(), 0u) << "publisher never matched the theora subscriber";
-    ASSERT_GT(node->count_publishers(theora_topic), 0u) <<
-      "theora subscriber never matched the publisher";
+    if (pub.getNumSubscribers() == 0 || node->count_publishers(theora_topic) == 0) {
+      continue;  // not matched on both sides: retry with a new publisher
+    }
+    ever_matched = true;
 
     const auto round_deadline = std::chrono::steady_clock::now() + 5s;
     while (!received && std::chrono::steady_clock::now() < round_deadline && rclcpp::ok()) {
@@ -149,11 +189,20 @@ TEST_F(TheoraTransportTest, PublishSubscribeRoundTrip)
     }
   }
 
-  ASSERT_TRUE(received) << "no image decoded through the theora transport within the timeout";
-  EXPECT_EQ(received->width, original.width);
-  EXPECT_EQ(received->height, original.height);
-  EXPECT_FALSE(received->data.empty());
-  EXPECT_FALSE(received->encoding.empty());
+  ASSERT_TRUE(ever_matched) << "publisher and theora subscriber never matched on both sides";
+  ASSERT_TRUE(received) << "no image decoded through the theora transport within the timeout ("
+                        << attempts << " attempts)";
+  ASSERT_EQ(received->width, original.width);
+  ASSERT_EQ(received->height, original.height);
+  ASSERT_EQ(received->encoding, "bgr8");
+  ASSERT_EQ(received->step, received->width * 3);
+  ASSERT_EQ(received->data.size(), static_cast<size_t>(received->step) * received->height);
+
+  // Theora is lossy, so compare the mean colour of each half, away from the
+  // border between them. This also catches an all-black or single-colour image.
+  const uint32_t w = received->width;
+  EXPECT_LE(meanColourError(*received, 0, w / 2 - 8, left), 12) << "left half colour drifted";
+  EXPECT_LE(meanColourError(*received, w / 2 + 8, w, right), 12) << "right half colour drifted";
 }
 
 int main(int argc, char ** argv)

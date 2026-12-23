@@ -55,17 +55,14 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   find_package(ament_cmake_gtest REQUIRED)
-  # Compile the codec sources directly into the test so it does not depend on
-  # image_transport (and its transitive links) to exercise the compression core.
   ament_add_gtest(test_zstd_roundtrip test/test_zstd_roundtrip.cpp src/zlib_cpp.cpp)
   target_include_directories(test_zstd_roundtrip PRIVATE src)
   target_link_libraries(test_zstd_roundtrip
     ament_cmake_ros_core::ament_ros_defaults
     ZLIB::ZLIB)
 
-  # End-to-end integration over the "zstd" image transport through a real node
-  # (requires the installed plugin, discovered via pluginlib at runtime).
-  ament_add_gtest(test_zstd_transport test/test_zstd_transport.cpp)
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_zstd_transport test/test_zstd_transport.cpp)
   target_link_libraries(test_zstd_transport
     image_transport::image_transport
     rclcpp::rclcpp
