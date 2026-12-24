@@ -61,6 +61,19 @@ if(BUILD_TESTING)
   ament_add_gtest(test_compressed_publisher_parameters
     test/test_compressed_publisher_parameters.cpp)
   target_link_libraries(test_compressed_publisher_parameters ${PROJECT_NAME})
+
+  ament_add_gtest(test_compressed_roundtrip test/test_compressed_roundtrip.cpp)
+  target_include_directories(test_compressed_roundtrip PRIVATE ${OpenCV_INCLUDE_DIRS})
+  target_link_libraries(test_compressed_roundtrip
+    ament_cmake_ros_core::ament_ros_defaults
+    ${OpenCV_LIBRARIES})
+
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_compressed_transport test/test_compressed_transport.cpp)
+  target_link_libraries(test_compressed_transport
+    image_transport::image_transport
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS})
 endif()
 
 ament_package()

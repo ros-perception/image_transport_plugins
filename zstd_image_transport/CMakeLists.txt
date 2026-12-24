@@ -53,6 +53,20 @@ pluginlib_export_plugin_description_file(image_transport zstd_plugins.xml)
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_zstd_roundtrip test/test_zstd_roundtrip.cpp src/zlib_cpp.cpp)
+  target_include_directories(test_zstd_roundtrip PRIVATE src)
+  target_link_libraries(test_zstd_roundtrip
+    ament_cmake_ros_core::ament_ros_defaults
+    ZLIB::ZLIB)
+
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_zstd_transport test/test_zstd_transport.cpp)
+  target_link_libraries(test_zstd_transport
+    image_transport::image_transport
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS})
 endif()
 
 ament_package()
