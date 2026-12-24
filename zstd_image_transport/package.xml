@@ -14,11 +14,11 @@
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
 
   <depend>image_transport</depend>
+  <depend>libzstd-dev</depend>
   <depend>pluginlib</depend>
   <depend>rcl_interfaces</depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
-  <depend>zlib</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

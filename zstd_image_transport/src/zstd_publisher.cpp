@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <span>  // NOLINT(build/include_order) cpplint misclassifies <span>
@@ -42,7 +43,7 @@
 #include <pluginlib/class_list_macros.hpp>
 
 #include "byte_order.hpp"
-#include "zlib_cpp.hpp"
+#include "zstd_wrapper.hpp"
 
 namespace zstd_image_transport
 {
@@ -116,16 +117,34 @@ void ZstdPublisher::publish(
     node_param_interface_->get_parameter(
       parameters_[ZSTD_LEVEL]).as_int();
 
-  zlib::Comp comp(static_cast<zlib::Comp::Level>(cfg_zstd_level), true);
-  const std::vector<uint8_t> payload = comp.Process(
-    std::span<const uint8_t>(message.data.data(), message.data.size()), true);
+  // Lazily initialize the reusable compression context.
+  if (!compressor_) {
+    compressor_ = std::make_unique<zstd_wrapper::Compressor>();
+  }
 
   auto compressed = std::make_unique<sensor_msgs::msg::CompressedImage>();
 
   // Little-endian header: height(4) width(4) is_bigendian(1) step(4)
   //                       encoding_size(4) encoding(encoding_size)
   const std::size_t metadata = 4 + 4 + 1 + 4 + 4 + message.encoding.size();
-  compressed->data.resize(metadata + payload.size());
+
+  // Pre-size the output buffer to the zstd upper bound, and compress straight
+  // into it after the header: no intermediate buffer, no extra copy.
+  const std::size_t bound = zstd_wrapper::Compressor::compressBound(message.data.size());
+  compressed->data.resize(metadata + bound);
+
+  const std::size_t compressed_size = compressor_->compress(
+    compressed->data.data() + metadata, bound,
+    message.data.data(), message.data.size(),
+    cfg_zstd_level);
+
+  if (compressed_size == 0) {
+    RCLCPP_ERROR(logger_, "zstd compression failed");
+    return;
+  }
+
+  // Trim to the actual compressed size (avoids sending the unused bound padding).
+  compressed->data.resize(metadata + compressed_size);
 
   const std::span<uint8_t> header(compressed->data.data(), metadata);
   store_le(header.subspan<0, 4>(), message.height);
@@ -134,8 +153,6 @@ void ZstdPublisher::publish(
   store_le(header.subspan<9, 4>(), message.step);
   store_le(header.subspan<13, 4>(), static_cast<uint32_t>(message.encoding.size()));
   std::copy(message.encoding.begin(), message.encoding.end(), compressed->data.begin() + 17);
-
-  std::copy(payload.begin(), payload.end(), compressed->data.begin() + metadata);
 
   // Compressed image message
   compressed->header = message.header;
